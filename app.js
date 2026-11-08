@@ -124,7 +124,7 @@ modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); }
 // 収支フォーム（入力画面と編集モーダルで共用）
 // =====================================================================
 function catTile(cat, selected) {
-  return `<button type="button" class="cat-tile" data-cat="${cat.id}" aria-pressed="${selected}">
+  return `<button type="button" class="cat-tile" data-cat="${esc(cat.id)}" aria-pressed="${selected}">
     <span class="ic ${toneOf(cat)}">${esc(cat.icon)}</span><span class="nm">${esc(cat.name)}</span></button>`;
 }
 
@@ -291,7 +291,7 @@ function txRow(tx, { showDate = false } = {}) {
   const cat = catOf(tx.category_id);
   const income = cat.kind === 'income';
   const sub = [showDate ? fmtDate(tx.date) : '', tx.memo && tx.memo !== cat.name ? tx.memo : ''].filter(Boolean).join(' · ');
-  return `<button type="button" class="row" data-tx="${tx.id}">
+  return `<button type="button" class="row" data-tx="${esc(tx.id)}">
     <span class="ic ${toneOf(cat)}">${esc(cat.icon)}</span>
     <span class="body"><span class="title">${esc(cat.name)}${tx.status === 'pending' ? '<span class="badge">確認待ち</span>' : ''}</span>
       ${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>
@@ -323,7 +323,7 @@ function openPendingModal() {
     if (!state.pending.length) { box.innerHTML = '<p class="empty">確認待ちはありません 🎉</p>'; return; }
     box.innerHTML = state.pending.map((t) => {
       const cat = catOf(t.category_id);
-      return `<div class="pending-item" data-id="${t.id}">
+      return `<div class="pending-item" data-id="${esc(t.id)}">
         <div class="top"><span class="ic ${toneOf(cat)}">${esc(cat.icon)}</span>
           <div><div style="font-weight:600">${esc(t.memo || cat.name)}</div><div class="muted" style="font-size:12px">${esc(fmtDateLong(t.date))} · ${esc(cat.name)}</div></div></div>
         <div class="inline">
@@ -729,14 +729,14 @@ async function renderSettings() {
     const cat = catOf(r.category_id);
     const sub = `${INTERVAL_LABEL[r.interval_months] ?? r.interval_months + 'か月ごと'} ${dayLabel(r.day_of_month)} · ${r.amount_type === 'fixed' ? '固定' : '変動（確認あり）'}`
       + (r.active ? ` · 次回 ${fmtDate(r.next_date)}` : '');
-    return `<button type="button" class="row ${r.active ? '' : 'archived'}" data-rec="${r.id}">
+    return `<button type="button" class="row ${r.active ? '' : 'archived'}" data-rec="${esc(r.id)}">
       <span class="ic ${toneOf(cat)}">${esc(cat.icon)}</span>
       <span class="body"><span class="title">${esc(r.name)}${r.active ? '' : '<span class="badge gray">停止中</span>'}</span>
         <span class="sub">${esc(sub)}</span></span>
       <span class="amt ${cat.kind === 'income' ? 'income' : ''}">${r.amount_type === 'variable' ? '約' : ''}${yen(r.amount)}</span></button>`;
   };
-  const catRow = (c) => `<div class="row ${c.archived ? 'archived' : ''}" data-id="${c.id}">
-      <button type="button" class="row-link" data-cat-edit="${c.id}">
+  const catRow = (c) => `<div class="row ${c.archived ? 'archived' : ''}" data-id="${esc(c.id)}">
+      <button type="button" class="row-link" data-cat-edit="${esc(c.id)}">
         <span class="ic ${toneOf(c)}">${esc(c.icon)}</span>
         <span class="body"><span class="title">${esc(c.name)}${c.archived ? '<span class="badge gray">非表示</span>' : ''}</span></span>
       </button>
@@ -1097,7 +1097,7 @@ function openRecurringEditor(rec) {
   const fillCats = (keep) => {
     const cats = sortedCats(s.kind);
     if (keep) { const cur = state.catMap.get(keep); if (cur && cur.kind === s.kind && !cats.includes(cur)) cats.push(cur); }
-    const opt = (c) => `<option value="${c.id}" ${c.id === keep ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`;
+    const opt = (c) => `<option value="${esc(c.id)}" ${c.id === keep ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`;
     form.category.innerHTML = '<option value="">選んでください</option>' + (s.kind === 'income'
       ? cats.map(opt).join('')
       : MAJORS.map((m) => `<optgroup label="${m.label}">${cats.filter((c) => c.major === m.key).map(opt).join('')}</optgroup>`).join(''));

@@ -14,6 +14,14 @@ const rev = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]))
 const R_KIND = rev(KIND); const R_MAJOR = rev(MAJOR); const R_STATUS = rev(STATUS); const R_ATYPE = rev(ATYPE);
 const YES = 'はい'; const NO = 'いいえ';
 
+// Excel で開いたときに数式として実行されないよう、= + - @ などで始まる文字の先頭に ' を付ける
+const FORMULA = /^[=+\-@\t\r]/;
+const TEXT_COLS = new Set(['カテゴリ', 'アイコン', 'メモ', '名前']);
+const safeText = (v) => (v != null && FORMULA.test(String(v)) ? `'${v}` : v);
+const unsafeText = (v) => (/^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v);
+// ID は英数字・ハイフン・アンダーバーのみ許可（細工したファイル対策）
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
 const cell = (v) => {
   const s = v == null ? '' : String(v);
   return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -22,7 +30,7 @@ const cell = (v) => {
 export function toCsv({ categories, transactions, recurring }) {
   const cat = new Map(categories.map((c) => [c.id, c]));
   const rows = [COLS];
-  const line = (o) => rows.push(COLS.map((k) => o[k] ?? ''));
+  const line = (o) => rows.push(COLS.map((k) => (TEXT_COLS.has(k) ? safeText(o[k]) : o[k]) ?? ''));
   const sortedTx = [...transactions].sort((a, b) => a.date.localeCompare(b.date)
     || String(a.created_at).localeCompare(String(b.created_at)));
   for (const t of sortedTx) {
@@ -79,7 +87,14 @@ export function fromCsv(text) {
   for (const need of ['データ種別', 'ID', 'カテゴリID']) {
     if (idx[need] < 0) throw new Error('この家計簿のバックアップCSVではありません');
   }
-  const get = (r, k) => (idx[k] >= 0 ? (r[idx[k]] ?? '').trim() : '');
+  const get = (r, k) => {
+    const v = idx[k] >= 0 ? (r[idx[k]] ?? '').trim() : '';
+    return TEXT_COLS.has(k) ? unsafeText(v) : v;
+  };
+  const checkId = (v, line, label) => {
+    if (v && !ID_RE.test(v)) throw new Error(`${line}行目：${label}の形式が正しくありません`);
+    return v;
+  };
   const num = (v, line) => {
     const n = Number(String(v).replace(/[,¥\s]/g, ''));
     if (!Number.isFinite(n)) throw new Error(`${line}行目：数値が読み取れません（${v}）`);
@@ -95,15 +110,17 @@ export function fromCsv(text) {
   rows.slice(1).forEach((r, i) => {
     const line = i + 2;
     const type = get(r, 'データ種別');
-    const id = get(r, 'ID');
+    const id = checkId(get(r, 'ID'), line, 'ID');
     if (!id) throw new Error(`${line}行目：IDがありません`);
+    checkId(get(r, 'カテゴリID'), line, 'カテゴリID');
+    checkId(get(r, '固定費ID'), line, '固定費ID');
     if (type === 'カテゴリ') {
       const kind = R_KIND[get(r, '区分')];
       if (!kind) throw new Error(`${line}行目：区分は「支出」か「収入」にしてください`);
       const major = kind === 'expense' ? R_MAJOR[get(r, '大分類')] : null;
       if (kind === 'expense' && !major) throw new Error(`${line}行目：大分類は「消費・浪費・投資」のどれかにしてください`);
       categories.push({
-        id, kind, major, name: get(r, 'カテゴリ') || '名称なし', icon: get(r, 'アイコン') || '📁',
+        id, kind, major, name: get(r, 'カテゴリ').slice(0, 30) || '名称なし', icon: get(r, 'アイコン').slice(0, 8) || '📁',
         sort_order: get(r, '並び順') ? num(get(r, '並び順'), line) : 0,
         archived: get(r, '非表示') === YES, created_at: get(r, '作成日時') || now,
       });
