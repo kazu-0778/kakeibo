@@ -140,6 +140,65 @@ async function download(p, selector, name) {
     await p.context().close();
   }
 
+  // ---------- 金額欄の四則計算 ----------
+  {
+    const p = await newPage(browser);
+    const A = '#input-form input[name=amount]';
+    const calc = '#input-form .calc';
+    check('計算ボタンは普段は隠れている', await p.isHidden(calc));
+    await p.click(A);
+    check('金額欄を押すと計算ボタンが出る', await p.isVisible(calc));
+    await p.fill(A, '1200');
+    await p.click(`${calc} [data-op="+"]`);
+    await p.type(A, '340');
+    check('式を見やすく表示', (await p.inputValue(A)) === '1,200+340', await p.inputValue(A));
+    check('計算結果を表示', (await p.textContent(`${calc} [data-calc-result]`)) === '= ¥1,540');
+    check('ボタンを押してもフォーカスが外れない', await p.evaluate((s) => document.activeElement === document.querySelector(s), A));
+    await p.click(`${calc} [data-eq]`);
+    check('＝で計算結果に置き換え', (await p.inputValue(A)) === '1,540');
+
+    const cases = [
+      ['980*3', '2,940'], ['１０００－２５０', '750'], ['1980×1.1', '2,178'], ['100+200*3', '700'],
+      ['1000÷3', '333'], ['500/2-50', '200'], ['1,200+', '1,200'],
+    ];
+    for (const [input, want] of cases) {
+      await p.fill(A, input);
+      await p.click('#input-form input[name=memo]'); await p.waitForTimeout(250);
+      const got = await p.inputValue(A);
+      check(`計算：${input} → ${want}`, got === want, got);
+    }
+    check('欄を離れると計算ボタンが隠れる', await p.isHidden(calc));
+
+    // 計算できない式は記録しない
+    await p.fill(A, '100÷0');
+    await p.click('#input-form [data-cat]');
+    await p.click('#input-form button[type=submit]'); await p.waitForTimeout(300);
+    check('0で割る式は記録しない', (await toast(p)).includes('計算式を確認'));
+    await p.fill(A, '100-300');
+    await p.click('#input-form button[type=submit]'); await p.waitForTimeout(300);
+    check('マイナスになる式は記録しない', (await toast(p)).includes('計算式を確認'));
+
+    // 式のまま記録しても計算結果で保存
+    await p.fill(A, '1200+340');
+    await p.click('#input-form button[type=submit]'); await p.waitForTimeout(300);
+    check('式のまま記録すると計算結果で保存', (await toast(p)).includes('¥1,540'));
+    check('記録後は金額欄が空に戻る', (await p.inputValue(A)) === '');
+
+    // 固定費の金額欄でも計算できる
+    await go(p, 'settings');
+    await p.click('[data-toggle-rec]'); await p.waitForTimeout(200);
+    await p.click('[data-add-rec]'); await p.waitForTimeout(200);
+    await p.click('#modal input[name=amount]');
+    check('固定費の金額欄にも計算ボタン', await p.isVisible('#modal .calc'));
+    await p.fill('#modal input[name=amount]', '3000*2');
+    check('固定費の金額欄で計算結果を表示', (await p.textContent('#modal [data-calc-result]')) === '= ¥6,000');
+
+    await p.fill('#modal input[name=amount]', 'alert(1)+2');
+    check('数字・演算子以外の文字は捨てる', (await p.inputValue('#modal input[name=amount]')) === '1+2');
+    check('ページエラーなし（計算）', p.errors.length === 0, p.errors.join(' / '));
+    await p.context().close();
+  }
+
   // ---------- セキュリティ ----------
   {
     const p = await newPage(browser);

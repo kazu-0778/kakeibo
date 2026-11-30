@@ -39,16 +39,114 @@ const monthDay = (base, day) => {
 };
 const dayLabel = (d) => (d >= 31 ? '月末' : `${d}日`);
 
-// 全角数字も受け付けて数値化
-function parseAmount(v) {
-  const digits = String(v).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[^\d]/g, '');
-  return digits ? Math.min(Number(digits.slice(0, 9)), 999999999) : 0;
+// ---------- 金額入力（四則計算つき） ----------
+// 「1200+340」「980×3」のような式をその場で計算する。eval は使わず、自前の小さな計算処理で数字と + − × ÷ だけを扱う。
+const OP_LABEL = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+const AMOUNT_MAX = 999999999;
+// 全角・記号のゆれをそろえ、数字・小数点・演算子以外は捨てる
+function normalizeExpr(v) {
+  return String(v ?? '')
+    .replace(/[０-９．＋－＊／]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[−‐ー―]/g, '-').replace(/×/g, '*').replace(/÷/g, '/')
+    .replace(/[^\d.+\-*/]/g, '');
 }
-function bindAmountInput(input) {
-  input.addEventListener('input', () => {
-    const n = parseAmount(input.value);
-    input.value = n ? n.toLocaleString('ja-JP') : '';
+// 数字 {n} と演算子 {op} の並びに分解（先頭の演算子は無視、連続した演算子は後のものに置き換え）
+function exprTokens(v) {
+  const out = [];
+  for (const c of normalizeExpr(v)) {
+    const last = out.at(-1);
+    if ('+-*/'.includes(c)) {
+      if (!last) continue;
+      if (last.op) last.op = c; else out.push({ op: c });
+    } else if (last && last.n !== undefined) {
+      if (c === '.' && last.n.includes('.')) continue;
+      last.n += c;
+    } else out.push({ n: c });
+  }
+  return out;
+}
+const isExpr = (ts) => ts.length > 1 || (ts[0]?.n ?? '').includes('.');
+// 掛け算・割り算を先に計算。末尾の演算子は無視。計算できなければ null。結果は円単位に四捨五入
+function calcTokens(ts) {
+  if (ts.at(-1)?.op) ts = ts.slice(0, -1);
+  if (!ts.length) return null;
+  const num = (t) => Number(t.n);
+  let sum = 0, sign = 1, term = num(ts[0]);
+  for (let i = 1; i < ts.length; i += 2) {
+    const op = ts[i].op, x = num(ts[i + 1]);
+    if (op === '*') term *= x;
+    else if (op === '/') term = x === 0 ? NaN : term / x;
+    else { sum += sign * term; sign = op === '+' ? 1 : -1; term = x; }
+  }
+  sum += sign * term;
+  return Number.isFinite(sum) ? Math.round(sum) : null;
+}
+// 入力欄の文字（式でも可）を金額にする。0以下・計算できない式は 0
+function parseAmount(v) {
+  const r = calcTokens(exprTokens(v));
+  return r && r > 0 ? Math.min(r, AMOUNT_MAX) : 0;
+}
+// 入力中の見た目：数字は3桁区切り、演算子は + − × ÷
+function fmtExprNum(n) {
+  const [i, f] = n.split('.');
+  const int = i.replace(/^0+(?=\d)/, '').slice(0, 9);
+  const s = int ? Number(int).toLocaleString('ja-JP') : '0';
+  return f === undefined ? s : `${s}.${f.slice(0, 2)}`;
+}
+function formatAmountText(v) {
+  const ts = exprTokens(v);
+  if (!isExpr(ts)) { const n = parseAmount(v); return n ? n.toLocaleString('ja-JP') : ''; }
+  return ts.map((t) => (t.op ? OP_LABEL[t.op] : fmtExprNum(t.n))).join('');
+}
+// 金額欄に整形と計算をつける。anchor を渡すと、その下に計算ボタン（+ − × ÷ . =）と計算結果を出す（入力中だけ）
+function bindAmountInput(input, anchor = null) {
+  let calc = null;
+  const update = () => {
+    if (!calc) return;
+    const ts = exprTokens(input.value);
+    const show = isExpr(ts);
+    const r = parseAmount(input.value);
+    const pv = $('[data-calc-result]', calc);
+    pv.hidden = !show;
+    pv.textContent = !show ? '' : r ? `= ${yen(r)}` : '計算できません';
+    pv.classList.toggle('error', show && !r);
+    input.classList.toggle('expr', show);
+  };
+  const finish = () => { // 式を計算結果に置き換える
+    const ts = exprTokens(input.value);
+    const r = parseAmount(input.value);
+    if (isExpr(ts) && r) input.value = r.toLocaleString('ja-JP');
+    update();
+  };
+  input.addEventListener('input', () => { input.value = formatAmountText(input.value); update(); });
+  input.addEventListener('change', finish);
+  if (!anchor) return;
+  anchor.insertAdjacentHTML('afterend', `<div class="calc" hidden>
+    <div class="calc-result" data-calc-result aria-live="polite" hidden></div>
+    <div class="calc-keys">
+      <button type="button" data-op="+" aria-label="たす">+</button>
+      <button type="button" data-op="-" aria-label="ひく">−</button>
+      <button type="button" data-op="*" aria-label="かける">×</button>
+      <button type="button" data-op="/" aria-label="わる">÷</button>
+      <button type="button" data-op="." aria-label="小数点">.</button>
+      <button type="button" class="eq" data-eq aria-label="計算する">=</button>
+    </div></div>`);
+  calc = anchor.nextElementSibling;
+  // ボタンを押してもキーボードが閉じないよう、入力欄からフォーカスを外さない
+  calc.addEventListener('mousedown', (e) => e.preventDefault());
+  calc.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.eq !== undefined) finish();
+    else { input.value = formatAmountText(input.value + b.dataset.op); update(); }
+    input.focus();
   });
+  input.addEventListener('focus', () => { calc.hidden = false; update(); });
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === input) return;
+    calc.hidden = true; finish();
+  }, 150));
+  update();
 }
 
 // =====================================================================
@@ -161,7 +259,7 @@ function mountTxForm(container, { tx = null, onSubmit, onDelete, allowCatEdit = 
   const form = $('form', container);
   const amount = form.amount;
   const dateInput = form.date;
-  bindAmountInput(amount);
+  bindAmountInput(amount, $('.amount-row', form));
   if (tx) {
     amount.value = tx.amount.toLocaleString('ja-JP');
     form.memo.value = tx.memo ?? '';
@@ -242,7 +340,7 @@ function mountTxForm(container, { tx = null, onSubmit, onDelete, allowCatEdit = 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const value = parseAmount(amount.value);
-    if (!value) { toast('金額を入力してください', true); amount.focus(); return; }
+    if (!value) { toast(isExpr(exprTokens(amount.value)) ? '計算式を確認してください' : '金額を入力してください', true); amount.focus(); return; }
     if (!s.categoryId) { toast('カテゴリを選んでください', true); return; }
     const btn = $('button[type="submit"]', form);
     btn.disabled = true;
@@ -252,7 +350,7 @@ function mountTxForm(container, { tx = null, onSubmit, onDelete, allowCatEdit = 
     btn.disabled = false;
     if (ok !== undefined && !tx) {
       // 次の入力に備えてリセット（支出/収入の選択は維持）
-      amount.value = ''; form.memo.value = ''; s.categoryId = null; s.date = defaultDate ?? todayStr();
+      amount.value = ''; amount.dispatchEvent(new Event('input')); form.memo.value = ''; s.categoryId = null; s.date = defaultDate ?? todayStr();
       renderDate(); renderCats();
     }
   });
@@ -332,7 +430,7 @@ function openPendingModal() {
           <button type="button" class="icon-btn" data-skip aria-label="今回は記録しない" title="今回は記録しない">🗑️</button>
         </div></div>`;
     }).join('');
-    $$('.pending-item input', box).forEach(bindAmountInput);
+    $$('.pending-item input', box).forEach((el) => bindAmountInput(el));
   };
   body.addEventListener('click', async (e) => {
     const item = e.target.closest('.pending-item');
@@ -1092,7 +1190,7 @@ function openRecurringEditor(rec) {
       </div>
     </form>`);
   const form = $('form', body);
-  bindAmountInput(form.amount);
+  bindAmountInput(form.amount, form.amount.closest('label'));
 
   const fillCats = (keep) => {
     const cats = sortedCats(s.kind);
