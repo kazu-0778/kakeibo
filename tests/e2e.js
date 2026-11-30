@@ -157,6 +157,21 @@ async function download(p, selector, name) {
     await p.click(`${calc} [data-eq]`);
     check('＝で計算結果に置き換え', (await p.inputValue(A)) === '1,540');
 
+    // 電卓キーパッドで入力（スマホのキーボードは出さない）
+    check('金額欄はスマホのキーボードを出さない', (await p.getAttribute(A, 'inputmode')) === 'none');
+    const tap = async (...ks) => { for (const k of ks) await p.click(`${calc} ${k}`); };
+    await tap('[data-clear]', '[data-num="1"]', '[data-num="2"]', '[data-num="00"]', '[data-op="*"]', '[data-num="3"]', '[data-num="9"]');
+    check('キーパッドで式を入力', (await p.inputValue(A)) === '1,200×39', await p.inputValue(A));
+    await tap('[data-back]');
+    check('⌫で1文字消す', (await p.inputValue(A)) === '1,200×3');
+    await tap('[data-eq]');
+    check('＝で計算（キーパッド）', (await p.inputValue(A)) === '3,600' && await p.isVisible(calc));
+    await tap('[data-eq]');
+    check('もう一度＝でキーパッドを閉じる', await p.isHidden(calc));
+    await p.click(A);
+    await tap('[data-clear]');
+    check('Cで全部消す', (await p.inputValue(A)) === '');
+
     const cases = [
       ['980*3', '2,940'], ['１０００－２５０', '750'], ['1980×1.1', '2,178'], ['100+200*3', '700'],
       ['1000÷3', '333'], ['500/2-50', '200'], ['1,200+', '1,200'],
