@@ -15,6 +15,8 @@
 | backup.js | CSVでのバックアップ・復元 |
 | chart.umd.min.js | グラフ用ライブラリ（グラフ画面を開いたときだけ読み込む） |
 | sw.js | オフライン対応・高速起動 |
+| tests/e2e.js | 自動テスト（`node tests/e2e.js`） |
+| CLAUDE.md | 開発ルール・設計の決定事項（Claude Code 用のプロジェクト説明） |
 | manifest.webmanifest, icon-*.png | ホーム画面に追加するための設定・アイコン |
 
 ## 使い方のポイント
