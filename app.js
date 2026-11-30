@@ -121,24 +121,33 @@ function bindAmountInput(input, anchor = null) {
   input.addEventListener('input', () => { input.value = formatAmountText(input.value); update(); });
   input.addEventListener('change', finish);
   if (!anchor) return;
+  // スマホのキーボードの代わりに電卓型のキーパッドを出す（inputmode=none でキーボードを出さない）
+  input.inputMode = 'none';
+  const key = (attr, label, aria = label, cls = '') => `<button type="button" ${attr}${cls ? ` class="${cls}"` : ''} aria-label="${aria}">${label}</button>`;
+  const num = (d) => key(`data-num="${d}"`, d);
   anchor.insertAdjacentHTML('afterend', `<div class="calc" hidden>
     <div class="calc-result" data-calc-result aria-live="polite" hidden></div>
     <div class="calc-keys">
-      <button type="button" data-op="+" aria-label="たす">+</button>
-      <button type="button" data-op="-" aria-label="ひく">−</button>
-      <button type="button" data-op="*" aria-label="かける">×</button>
-      <button type="button" data-op="/" aria-label="わる">÷</button>
-      <button type="button" data-op="." aria-label="小数点">.</button>
-      <button type="button" class="eq" data-eq aria-label="計算する">=</button>
+      ${num(7)}${num(8)}${num(9)}${key('data-op="/"', '÷', 'わる', 'op')}
+      ${num(4)}${num(5)}${num(6)}${key('data-op="*"', '×', 'かける', 'op')}
+      ${num(1)}${num(2)}${num(3)}${key('data-op="-"', '−', 'ひく', 'op')}
+      ${num(0)}${num('00')}${key('data-op="."', '.', '小数点')}${key('data-op="+"', '+', 'たす', 'op')}
+      ${key('data-clear', 'C', 'すべて消す', 'fn')}${key('data-back', '⌫', '1文字消す', 'fn')}${key('data-eq', '=', '計算する（もう一度押すと閉じる）', 'eq')}
     </div></div>`);
   calc = anchor.nextElementSibling;
-  // ボタンを押してもキーボードが閉じないよう、入力欄からフォーカスを外さない
+  // キーを押しても入力欄からフォーカスを外さない
   calc.addEventListener('mousedown', (e) => e.preventDefault());
+  const put = (v) => { input.value = formatAmountText(v); update(); };
   calc.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.eq !== undefined) finish();
-    else { input.value = formatAmountText(input.value + b.dataset.op); update(); }
+    const d = b.dataset;
+    if (d.eq !== undefined) {
+      // 式なら計算結果に置き換え、式でなければキーパッドを閉じる
+      if (isExpr(exprTokens(input.value))) finish(); else { calc.hidden = true; input.blur(); return; }
+    } else if (d.clear !== undefined) put('');
+    else if (d.back !== undefined) put(input.value.slice(0, -1));
+    else put(input.value + (d.num ?? d.op));
     input.focus();
   });
   input.addEventListener('focus', () => { calc.hidden = false; update(); });

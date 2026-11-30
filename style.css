@@ -432,10 +432,12 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .field + .calc { margin: 0 0 14px; }
 .calc-result { text-align: right; font-size: 15px; font-weight: 700; color: var(--text-2); margin: 0 4px 6px; font-variant-numeric: tabular-nums; }
 .calc-result.error { color: var(--text-3); font-weight: 400; font-size: 13px; }
-.calc-keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .calc-keys button {
-  min-height: 40px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
-  border-radius: 10px; font-size: 20px; font-weight: 600; touch-action: manipulation;
+  min-height: 46px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: 10px; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; touch-action: manipulation;
+  -webkit-user-select: none; user-select: none;
 }
+.calc-keys .op, .calc-keys .fn { background: var(--surface-2); }
 .calc-keys button:active { background: var(--border); }
-.calc-keys .eq { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.calc-keys .eq { grid-column: span 2; background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
